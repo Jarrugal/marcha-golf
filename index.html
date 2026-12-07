@@ -8,9 +8,12 @@
 <link rel="icon" href="icon-192.png">
 <title>Marcha Golf</title>
 <style>
-:root{--bg:#0b0d10;--fg:#f2f4f7;--mut:#8a94a3;--card:#161a20;--acc:#3ddc84;--warn:#ffb020;--bd:#262c35;
+:root{--bg:#0b0d10;--fg:#f2f4f7;--mut:#8a94a3;--card:#161a20;--acc:#3ddc84;--warn:#ffb020;--bad:#ff4d4d;--bd:#262c35;
 box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
-@media (prefers-color-scheme:light){:root{--bg:#f4f6f8;--fg:#14181d;--mut:#5b6573;--card:#fff;--acc:#118a4a;--warn:#b86e00;--bd:#d5dae1}}
+@media (prefers-color-scheme:light){:root:not([data-theme]){--bg:#f4f6f8;--fg:#14181d;--mut:#5b6573;--card:#fff;--acc:#118a4a;--warn:#b86e00;--bad:#c62828;--bd:#d5dae1}}
+:root[data-theme="light"]{--bg:#f4f6f8;--fg:#14181d;--mut:#5b6573;--card:#fff;--acc:#118a4a;--warn:#b86e00;--bad:#c62828;--bd:#d5dae1}
+:root[data-theme="dark"]{--bg:#0b0d10;--fg:#f2f4f7;--mut:#8a94a3;--card:#161a20;--acc:#3ddc84;--warn:#ffb020;--bad:#ff4d4d;--bd:#262c35}
+:root[data-theme="night"]{--bg:#000;--fg:#c98a45;--mut:#7a5a33;--card:#070503;--acc:#c9712a;--warn:#d9a05b;--bad:#e0442c;--bd:#241a0e}
 html{scroll-padding-top:env(safe-area-inset-top,0px)}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--fg);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;min-height:100vh}
@@ -18,35 +21,50 @@ main{max-width:520px;margin:0 auto;padding:16px;display:flex;flex-direction:colu
 h1{font-size:15px;font-weight:600;color:var(--mut);margin:0;text-align:center}
 .card{background:var(--card);border:1px solid var(--bd);border-radius:18px;padding:18px;text-align:center}
 .speed{font-size:min(34vw,170px);font-weight:800;line-height:1;font-variant-numeric:tabular-nums}
+.speed.over{color:var(--bad)}
 .unit{color:var(--mut);font-size:16px}
+.lim{font-size:16px;font-weight:700;margin-top:6px;min-height:22px;color:var(--mut)}
+.lim.over{color:var(--bad)}
 .gear{font-size:min(40vw,200px);font-weight:800;line-height:1;color:var(--acc)}
 .hint{font-size:20px;font-weight:700;min-height:28px;margin-top:6px}
 .hint.up,.hint.down{color:var(--warn)}
 .status{font-size:13px;color:var(--mut);text-align:center;min-height:18px}
-.odo{display:flex;gap:12px}
-.odo div{flex:1}
+.odo{display:flex;gap:12px}.odo div{flex:1}
 .odo b{display:block;font-size:30px;font-variant-numeric:tabular-nums}
 button{background:var(--acc);color:#000;border:0;border-radius:12px;padding:14px;font-size:17px;font-weight:700;width:100%}
 button.sec{background:var(--bg);color:var(--fg);border:1px solid var(--bd);font-weight:600;font-size:15px;padding:10px;margin-top:10px}
+button.big{padding:26px;font-size:22px}
 details{background:var(--card);border:1px solid var(--bd);border-radius:14px;padding:12px 16px}
 summary{font-weight:600;cursor:pointer}
 .row{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:10px 0}
-input[type=number]{width:100px;font-size:18px;padding:8px;border-radius:8px;border:1px solid var(--bd);background:var(--bg);color:var(--fg);text-align:right}
+input[type=number],select{font-size:18px;padding:8px;border-radius:8px;border:1px solid var(--bd);background:var(--bg);color:var(--fg)}
+input[type=number]{width:100px;text-align:right}
 input[type=range]{width:100%}
 input[type=checkbox]{width:24px;height:24px}
 .small{font-size:13px;color:var(--mut);margin:6px 0 0}
+[hidden]{display:none!important}
 </style>
 </head>
 <body>
 <main>
 <h1>VW Golf 1989 · 1.8 · 4 velocidades · 175/70 R13</h1>
 
-<div class="card"><div class="speed" id="speed">--</div><div class="unit">km/h</div></div>
+<div class="card">
+  <div class="speed" id="speed">--</div>
+  <div class="unit">km/h</div>
+  <div class="lim" id="lim"></div>
+</div>
 
 <div class="card">
   <div class="unit">Marcha recomendada</div>
   <div class="gear" id="gear">N</div>
   <div class="hint" id="hint"></div>
+</div>
+
+<div class="card" id="learnCard" hidden>
+  <div class="unit">Modo aprender · solo para el copiloto</div>
+  <button class="big" id="learnTap" style="margin-top:10px">Cambié a 2ª</button>
+  <p class="small" id="learnInfo"></p>
 </div>
 
 <div class="card">
@@ -62,14 +80,29 @@ input[type=checkbox]{width:24px;height:24px}
 
 <details>
   <summary>Ajustes</summary>
-  <div class="row"><label for="voice">Aviso por voz</label><input type="checkbox" id="voice" checked></div>
-  <p class="small">Odómetro total: escribe los km actuales de tu auto (o los que quieras) y guarda.</p>
-  <div class="row"><input type="number" id="odoSet" inputmode="decimal" step="0.1"><button class="sec" id="odoSave" style="width:auto;margin:0">Guardar</button></div>
-  <p class="small" style="margin-top:16px">Velocidad máxima (km/h) en la que conviene seguir en cada marcha.</p>
+  <div class="row"><label for="theme">Pantalla</label>
+    <select id="theme"><option value="auto">Automática</option><option value="light">Clara</option><option value="dark">Oscura</option><option value="night">Nocturna</option></select></div>
+  <div class="row"><label for="voice">Avisos por voz</label><input type="checkbox" id="voice" checked></div>
+
+  <p class="small" style="margin-top:16px"><b>Límite de velocidad</b></p>
+  <div class="row"><label for="manual">Límite manual (0 = sin límite)</label><input type="number" id="manual" inputmode="numeric" min="0"></div>
+  <div class="row"><label for="auto">Usar límite del mapa (necesita internet)</label><input type="checkbox" id="auto"></div>
+  <p class="small">El mapa es OpenStreetMap: puede no tener el dato o estar desactualizado. Si no hay dato, se usa el manual. Siempre mandan los letreros.</p>
+
+  <p class="small" style="margin-top:16px"><b>Odómetro</b></p>
+  <div class="row"><input type="number" id="odoSet" inputmode="decimal" step="0.1"><button class="sec" id="odoSave" style="width:auto;margin:0">Guardar total</button></div>
+
+  <p class="small" style="margin-top:16px"><b>Rangos de marcha</b> (km/h máximos en cada marcha)</p>
   <div class="row"><label for="l1">1ª hasta</label><input type="number" id="l1" inputmode="numeric"></div>
   <div class="row"><label for="l2">2ª hasta</label><input type="number" id="l2" inputmode="numeric"></div>
   <div class="row"><label for="l3">3ª hasta</label><input type="number" id="l3" inputmode="numeric"></div>
   <button class="sec" id="reset">Restablecer rangos del Golf</button>
+
+  <p class="small" style="margin-top:16px"><b>Aprender mis rangos</b></p>
+  <p class="small">Con un copiloto: activa el modo, y cada vez que cambies de marcha él toca el botón grande. Luego aplica el promedio.</p>
+  <div class="row"><label for="learn">Modo aprender</label><input type="checkbox" id="learn"></div>
+  <button class="sec" id="learnApply">Aplicar promedio a mis rangos</button>
+  <button class="sec" id="learnClear">Borrar muestras</button>
 </details>
 
 <details>
@@ -83,28 +116,38 @@ input[type=checkbox]{width:24px;height:24px}
 
 <script>
 (function(){
-  var DEFAULTS=[20,40,65], HYST=3, NAMES=["primera","segunda","tercera","cuarta"];
-  var limits=DEFAULTS.slice(), gear=1, readings=[], watchId=null, wake=null, simOn=false;
-  var odo=0, trip=0, lastT=null, lastSave=0, lastHint="", lastSay=0;
+  var DEFAULTS=[20,40,65], HYST=3, NAMES=["primera","segunda","tercera","cuarta"], ALPHA=0.4;
+  var limits=DEFAULTS.slice(), gear=1, smooth=null, cur=0, watchId=null, wake=null, simOn=false;
+  var odo=0, trip=0, lastT=null, lastSave=0, lastHint="", lastSay=0, lastOver=0;
+  var mapLimit=null, mapAt=0, mapPos=null, mapBusy=false, mapTry=0;
+  var samples=[[],[],[]], ptr=1;
   var $=function(id){return document.getElementById(id)};
   var inputs=[$("l1"),$("l2"),$("l3")];
 
   function get(k){try{return localStorage.getItem(k)}catch(e){return null}}
   function set(k,v){try{localStorage.setItem(k,v)}catch(e){}}
 
+  /* ---------- carga / guardado ---------- */
   function load(){
-    try{
-      var s=JSON.parse(get("golf-limits")||"null");
-      if(Array.isArray(s)&&s.length===3&&s.every(function(n){return n>0})) limits=s;
-    }catch(e){}
+    try{var s=JSON.parse(get("golf-limits")||"null");
+      if(Array.isArray(s)&&s.length===3&&s.every(function(n){return n>0})) limits=s;}catch(e){}
+    try{var m=JSON.parse(get("golf-samples")||"null"); if(Array.isArray(m)&&m.length===3) samples=m;}catch(e){}
     inputs.forEach(function(el,i){el.value=limits[i]});
     odo=parseFloat(get("golf-odo"))||0; trip=parseFloat(get("golf-trip"))||0;
     $("voice").checked=get("golf-voice")!=="0";
-    showOdo();
+    $("manual").value=get("golf-manual")||"0";
+    $("auto").checked=get("golf-auto")==="1";
+    var th=get("golf-theme")||"auto"; $("theme").value=th; applyTheme(th);
+    showOdo(); showLearn();
   }
   function showOdo(){$("trip").textContent=trip.toFixed(1);$("odo").textContent=odo.toFixed(1)}
   function saveOdo(){set("golf-odo",odo);set("golf-trip",trip)}
+  function applyTheme(t){
+    var r=document.documentElement;
+    if(t==="auto") r.removeAttribute("data-theme"); else r.setAttribute("data-theme",t);
+  }
 
+  /* ---------- ajustes ---------- */
   inputs.forEach(function(el,i){
     el.addEventListener("change",function(){
       var v=parseFloat(el.value); if(v>0) limits[i]=v;
@@ -121,12 +164,17 @@ input[type=checkbox]{width:24px;height:24px}
     var v=parseFloat($("odoSet").value); if(v>=0){odo=v;saveOdo();showOdo();$("odoSet").value=""}
   });
   $("voice").addEventListener("change",function(){set("golf-voice",$("voice").checked?"1":"0")});
+  $("manual").addEventListener("change",function(){var v=parseFloat($("manual").value)||0;set("golf-manual",v);render(cur)});
+  $("auto").addEventListener("change",function(){set("golf-auto",$("auto").checked?"1":"0");render(cur)});
+  $("theme").addEventListener("change",function(){set("golf-theme",$("theme").value);applyTheme($("theme").value)});
 
+  /* ---------- voz ---------- */
   function say(t){
     if(!$("voice").checked||!window.speechSynthesis) return;
     try{var u=new SpeechSynthesisUtterance(t);u.lang="es-MX";u.rate=1.05;speechSynthesis.cancel();speechSynthesis.speak(u)}catch(e){}
   }
 
+  /* ---------- marcha ---------- */
   function recommend(v){
     if(v<3){gear=1;return "N"}
     while(gear<4 && v>limits[gear-1]+HYST) gear++;
@@ -139,42 +187,124 @@ input[type=checkbox]{width:24px;height:24px}
     if(gear>1 && v<limits[gear-2]) return "Baja a "+(gear-1)+"ª";
     return "";
   }
+
+  /* ---------- límite de velocidad ---------- */
+  function activeLimit(){
+    if($("auto").checked && mapLimit) return {v:mapLimit,src:"mapa"};
+    var m=parseFloat($("manual").value)||0;
+    return m>0?{v:m,src:"manual"}:null;
+  }
+  function segDist(lat,lon,a,b){
+    var mx=111320*Math.cos(lat*Math.PI/180), my=110540;
+    var ax=(a.lon-lon)*mx, ay=(a.lat-lat)*my, bx=(b.lon-lon)*mx, by=(b.lat-lat)*my;
+    var dx=bx-ax, dy=by-ay, L=dx*dx+dy*dy, t=L?Math.max(0,Math.min(1,-(ax*dx+ay*dy)/L)):0;
+    var px=ax+t*dx, py=ay+t*dy; return Math.sqrt(px*px+py*py);
+  }
+  function parseMax(s){
+    var m=/^\s*(\d{2,3})\s*(mph)?\s*$/i.exec(s||""); if(!m) return null;
+    var n=parseInt(m[1],10); return m[2]?Math.round(n*1.609):n;
+  }
+  function moved(a,b){
+    var mx=111320*Math.cos(a.lat*Math.PI/180);
+    return Math.sqrt(Math.pow((a.lon-b.lon)*mx,2)+Math.pow((a.lat-b.lat)*110540,2));
+  }
+  function queryLimit(lat,lon){
+    if(!$("auto").checked||mapBusy||!navigator.onLine) return;
+    var now=Date.now(), here={lat:lat,lon:lon};
+    if(now-mapTry<12000) return;
+    if(mapPos && moved(here,mapPos)<60 && now-mapTry<40000) return;
+    mapTry=now; mapBusy=true; mapPos=here;
+    var q='[out:json][timeout:8];way(around:30,'+lat+','+lon+')[highway][maxspeed];out tags geom;';
+    var ctl=window.AbortController?new AbortController():null;
+    var tm=setTimeout(function(){if(ctl)ctl.abort()},9000);
+    fetch("https://overpass-api.de/api/interpreter?data="+encodeURIComponent(q),ctl?{signal:ctl.signal}:{})
+      .then(function(r){return r.json()})
+      .then(function(j){
+        var best=null,bd=1e9;
+        (j.elements||[]).forEach(function(w){
+          var v=parseMax(w.tags&&w.tags.maxspeed), g=w.geometry||[]; if(!v||g.length<2) return;
+          for(var i=0;i<g.length-1;i++){var d=segDist(lat,lon,g[i],g[i+1]); if(d<bd){bd=d;best=v}}
+        });
+        mapLimit=best; mapAt=Date.now();
+      })
+      .catch(function(){})
+      .then(function(){clearTimeout(tm);mapBusy=false;render(cur)});
+  }
+
+  /* ---------- pantalla ---------- */
   function render(v){
+    cur=v;
     var g=recommend(v);
+    var L=activeLimit(), over=L&&v>L.v+2;
     $("speed").textContent=Math.round(v);
+    $("speed").className="speed"+(over?" over":"");
+    $("lim").textContent=L?("Límite "+L.v+" ("+L.src+")"):($("auto").checked?"Sin límite registrado":"");
+    $("lim").className="lim"+(over?" over":"");
     $("gear").textContent=g;
     var h=hintFor(v), el=$("hint");
     el.textContent=h;
     el.className="hint"+(h.indexOf("Sube")===0?" up":h.indexOf("Baja")===0?" down":"");
-    if(h && h!==lastHint && Date.now()-lastSay>5000){
+    var now=Date.now();
+    if(over && now-lastOver>20000){say("Exceso de velocidad");lastOver=now;lastSay=now}
+    else if(h && h!==lastHint && now-lastSay>5000){
       var n=parseInt(h.replace(/\D/g,""),10);
       say((h.indexOf("Sube")===0?"Sube a ":"Baja a ")+NAMES[n-1]);
-      lastSay=Date.now();
+      lastSay=now;
     }
     lastHint=h;
+    if(v<3) ptr=1;
+    showLearn();
   }
 
+  /* ---------- aprender rangos ---------- */
+  function avg(a){return a.reduce(function(x,y){return x+y},0)/a.length}
+  function showLearn(){
+    var on=$("learn").checked; $("learnCard").hidden=!on; if(!on) return;
+    var b=$("learnTap");
+    b.textContent=ptr<4?("Cambié a "+(ptr+1)+"ª"):"Ya en 4ª";
+    b.disabled=ptr>=4; b.style.opacity=ptr>=4?".5":"1";
+    $("learnInfo").textContent=samples.map(function(s,i){
+      return (i+1)+"ª→"+(i+2)+"ª: "+(s.length?Math.round(avg(s))+" km/h ("+s.length+")":"sin datos");
+    }).join(" · ");
+  }
+  $("learn").addEventListener("change",showLearn);
+  $("learnTap").addEventListener("click",function(){
+    if(ptr<4 && cur>=3){samples[ptr-1].push(Math.round(cur));ptr++;set("golf-samples",JSON.stringify(samples))}
+    showLearn();
+  });
+  $("learnApply").addEventListener("click",function(){
+    var n=limits.slice();
+    samples.forEach(function(s,i){if(s.length) n[i]=Math.round(avg(s))});
+    n.sort(function(a,b){return a-b}); limits=n;
+    inputs.forEach(function(e,i){e.value=limits[i]}); set("golf-limits",JSON.stringify(limits));
+    $("status").textContent="Rangos actualizados: "+limits.join(" / ")+" km/h";
+  });
+  $("learnClear").addEventListener("click",function(){samples=[[],[],[]];ptr=1;set("golf-samples",JSON.stringify(samples));showLearn()});
+
+  /* ---------- GPS ---------- */
   function onPos(p){
     if(simOn) return;
     var ms=p.coords.speed;
     if(ms==null||isNaN(ms)){ $("status").textContent="Esperando señal de velocidad del GPS…"; return; }
-    var kmh=ms*3.6;
-    readings.push(kmh); if(readings.length>3) readings.shift();
-    var avg=readings.reduce(function(a,b){return a+b},0)/readings.length;
+    if(p.coords.accuracy>60){ $("status").textContent="Señal GPS débil (±"+Math.round(p.coords.accuracy)+" m)"; return; }
+    var v=ms*3.6;
+    // suavizado exponencial; a muy baja velocidad se asienta en cero
+    if(smooth===null) smooth=v; else smooth+=ALPHA*(v-smooth);
+    if(v<2 && smooth<4) smooth=v<1?0:smooth*0.5;
     if(lastT!==null){
       var dt=(p.timestamp-lastT)/1000;
-      if(dt>0&&dt<10&&avg>=3){var d=avg/3.6*dt/1000;trip+=d;odo+=d;showOdo()}
+      if(dt>0&&dt<10&&smooth>=3){var d=smooth/3.6*dt/1000;trip+=d;odo+=d;showOdo()}
     }
     lastT=p.timestamp;
     if(Date.now()-lastSave>5000){saveOdo();lastSave=Date.now()}
     $("status").textContent="GPS activo · precisión ±"+Math.round(p.coords.accuracy)+" m";
-    render(avg);
+    queryLimit(p.coords.latitude,p.coords.longitude);
+    render(smooth);
   }
   function onErr(e){
     var m={1:"Permiso de ubicación denegado. Actívalo en los ajustes del navegador.",2:"No se pudo obtener la ubicación.",3:"Tiempo agotado esperando el GPS."};
     $("status").textContent=m[e.code]||"Error de GPS.";
   }
-
   async function keepAwake(){try{if("wakeLock" in navigator) wake=await navigator.wakeLock.request("screen")}catch(e){}}
   document.addEventListener("visibilitychange",function(){
     if(document.visibilityState==="hidden") saveOdo();
@@ -184,15 +314,15 @@ input[type=checkbox]{width:24px;height:24px}
   $("start").addEventListener("click",function(){
     if(!navigator.geolocation){ $("status").textContent="Este navegador no tiene GPS disponible."; return; }
     if(watchId!==null){
-      navigator.geolocation.clearWatch(watchId);watchId=null;lastT=null;saveOdo();
+      navigator.geolocation.clearWatch(watchId);watchId=null;lastT=null;smooth=null;saveOdo();
       try{if(wake) wake.release()}catch(e){}
       $("start").textContent="Iniciar";$("status").textContent="Detenido.";return;
     }
     $("status").textContent="Buscando señal GPS…";
     watchId=navigator.geolocation.watchPosition(onPos,onErr,{enableHighAccuracy:true,maximumAge:0,timeout:15000});
-    keepAwake(); lastT=null;
+    keepAwake(); lastT=null; smooth=null; simOn=false;
     $("start").textContent="Detener";
-    say("Listo"); // desbloquea la voz con el toque del usuario
+    say("Listo");
   });
 
   $("sim").addEventListener("input",function(e){
