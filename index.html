@@ -3,6 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0d10">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
 <title>Marcha Golf</title>
 <style>
 :root{--bg:#0b0d10;--fg:#f2f4f7;--mut:#8a94a3;--card:#161a20;--acc:#3ddc84;--warn:#ffb020;--bd:#262c35;
@@ -20,13 +23,17 @@ h1{font-size:15px;font-weight:600;color:var(--mut);margin:0;text-align:center}
 .hint{font-size:20px;font-weight:700;min-height:28px;margin-top:6px}
 .hint.up,.hint.down{color:var(--warn)}
 .status{font-size:13px;color:var(--mut);text-align:center;min-height:18px}
+.odo{display:flex;gap:12px}
+.odo div{flex:1}
+.odo b{display:block;font-size:30px;font-variant-numeric:tabular-nums}
 button{background:var(--acc);color:#000;border:0;border-radius:12px;padding:14px;font-size:17px;font-weight:700;width:100%}
-button.sec{background:var(--card);color:var(--fg);border:1px solid var(--bd);font-weight:600;font-size:15px}
+button.sec{background:var(--bg);color:var(--fg);border:1px solid var(--bd);font-weight:600;font-size:15px;padding:10px;margin-top:10px}
 details{background:var(--card);border:1px solid var(--bd);border-radius:14px;padding:12px 16px}
 summary{font-weight:600;cursor:pointer}
 .row{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:10px 0}
-input[type=number]{width:90px;font-size:18px;padding:8px;border-radius:8px;border:1px solid var(--bd);background:var(--bg);color:var(--fg);text-align:right}
+input[type=number]{width:100px;font-size:18px;padding:8px;border-radius:8px;border:1px solid var(--bd);background:var(--bg);color:var(--fg);text-align:right}
 input[type=range]{width:100%}
+input[type=checkbox]{width:24px;height:24px}
 .small{font-size:13px;color:var(--mut);margin:6px 0 0}
 </style>
 </head>
@@ -34,10 +41,7 @@ input[type=range]{width:100%}
 <main>
 <h1>VW Golf 1989 · 1.8 · 4 velocidades · 175/70 R13</h1>
 
-<div class="card">
-  <div class="speed" id="speed">--</div>
-  <div class="unit">km/h</div>
-</div>
+<div class="card"><div class="speed" id="speed">--</div><div class="unit">km/h</div></div>
 
 <div class="card">
   <div class="unit">Marcha recomendada</div>
@@ -45,22 +49,32 @@ input[type=range]{width:100%}
   <div class="hint" id="hint"></div>
 </div>
 
+<div class="card">
+  <div class="odo">
+    <div><span class="unit">Parcial (km)</span><b id="trip">0.0</b></div>
+    <div><span class="unit">Total (km)</span><b id="odo">0.0</b></div>
+  </div>
+  <button class="sec" id="resetTrip">Reiniciar parcial</button>
+</div>
+
 <div class="status" id="status">Toca “Iniciar” y acepta el permiso de ubicación.</div>
 <button id="start">Iniciar</button>
 
 <details>
-  <summary>Ajustar rangos de marcha</summary>
-  <p class="small">Velocidad máxima (km/h) en la que conviene seguir en cada marcha. Al pasarla, la app sugiere subir.</p>
+  <summary>Ajustes</summary>
+  <div class="row"><label for="voice">Aviso por voz</label><input type="checkbox" id="voice" checked></div>
+  <p class="small">Odómetro total: escribe los km actuales de tu auto (o los que quieras) y guarda.</p>
+  <div class="row"><input type="number" id="odoSet" inputmode="decimal" step="0.1"><button class="sec" id="odoSave" style="width:auto;margin:0">Guardar</button></div>
+  <p class="small" style="margin-top:16px">Velocidad máxima (km/h) en la que conviene seguir en cada marcha.</p>
   <div class="row"><label for="l1">1ª hasta</label><input type="number" id="l1" inputmode="numeric"></div>
   <div class="row"><label for="l2">2ª hasta</label><input type="number" id="l2" inputmode="numeric"></div>
   <div class="row"><label for="l3">3ª hasta</label><input type="number" id="l3" inputmode="numeric"></div>
-  <div class="row"><span>4ª</span><span class="small">desde el límite de 3ª</span></div>
-  <button class="sec" id="reset">Restablecer valores del Golf</button>
+  <button class="sec" id="reset">Restablecer rangos del Golf</button>
 </details>
 
 <details>
   <summary>Modo prueba (sin salir a manejar)</summary>
-  <p class="small">Mueve el control para simular la velocidad y ver cómo cambia la marcha.</p>
+  <p class="small">Mueve el control para simular la velocidad.</p>
   <input type="range" id="sim" min="0" max="140" value="0">
 </details>
 
@@ -69,55 +83,62 @@ input[type=range]{width:100%}
 
 <script>
 (function(){
-  var DEFAULTS=[20,40,65];
-  var HYST=3;
-  var limits=DEFAULTS.slice();
-  var gear=1, readings=[], watchId=null, wake=null, simOn=false;
-
+  var DEFAULTS=[20,40,65], HYST=3, NAMES=["primera","segunda","tercera","cuarta"];
+  var limits=DEFAULTS.slice(), gear=1, readings=[], watchId=null, wake=null, simOn=false;
+  var odo=0, trip=0, lastT=null, lastSave=0, lastHint="", lastSay=0;
   var $=function(id){return document.getElementById(id)};
   var inputs=[$("l1"),$("l2"),$("l3")];
 
+  function get(k){try{return localStorage.getItem(k)}catch(e){return null}}
+  function set(k,v){try{localStorage.setItem(k,v)}catch(e){}}
+
   function load(){
     try{
-      var s=JSON.parse(localStorage.getItem("golf-limits")||"null");
+      var s=JSON.parse(get("golf-limits")||"null");
       if(Array.isArray(s)&&s.length===3&&s.every(function(n){return n>0})) limits=s;
     }catch(e){}
     inputs.forEach(function(el,i){el.value=limits[i]});
+    odo=parseFloat(get("golf-odo"))||0; trip=parseFloat(get("golf-trip"))||0;
+    $("voice").checked=get("golf-voice")!=="0";
+    showOdo();
   }
-  function save(){
-    try{localStorage.setItem("golf-limits",JSON.stringify(limits))}catch(e){}
-  }
+  function showOdo(){$("trip").textContent=trip.toFixed(1);$("odo").textContent=odo.toFixed(1)}
+  function saveOdo(){set("golf-odo",odo);set("golf-trip",trip)}
+
   inputs.forEach(function(el,i){
     el.addEventListener("change",function(){
-      var v=parseFloat(el.value);
-      if(v>0){limits[i]=v;save()}
+      var v=parseFloat(el.value); if(v>0) limits[i]=v;
       limits.sort(function(a,b){return a-b});
       inputs.forEach(function(e,j){e.value=limits[j]});
-      save();
+      set("golf-limits",JSON.stringify(limits));
     });
   });
   $("reset").addEventListener("click",function(){
-    limits=DEFAULTS.slice();inputs.forEach(function(e,i){e.value=limits[i]});save();
+    limits=DEFAULTS.slice();inputs.forEach(function(e,i){e.value=limits[i]});set("golf-limits",JSON.stringify(limits));
   });
+  $("resetTrip").addEventListener("click",function(){trip=0;saveOdo();showOdo()});
+  $("odoSave").addEventListener("click",function(){
+    var v=parseFloat($("odoSet").value); if(v>=0){odo=v;saveOdo();showOdo();$("odoSet").value=""}
+  });
+  $("voice").addEventListener("change",function(){set("golf-voice",$("voice").checked?"1":"0")});
+
+  function say(t){
+    if(!$("voice").checked||!window.speechSynthesis) return;
+    try{var u=new SpeechSynthesisUtterance(t);u.lang="es-MX";u.rate=1.05;speechSynthesis.cancel();speechSynthesis.speak(u)}catch(e){}
+  }
 
   function recommend(v){
     if(v<3){gear=1;return "N"}
-    var up=limits[gear-1], down=limits[gear-2];
-    if(gear<4 && v>up+HYST) gear++;
-    else if(gear>1 && v<down-HYST) gear--;
-    // asegurar coherencia tras saltos grandes
     while(gear<4 && v>limits[gear-1]+HYST) gear++;
     while(gear>1 && v<limits[gear-2]-HYST) gear--;
     return String(gear);
   }
-
   function hintFor(v){
     if(v<3) return "";
     if(gear<4 && v>limits[gear-1]) return "Sube a "+(gear+1)+"ª";
     if(gear>1 && v<limits[gear-2]) return "Baja a "+(gear-1)+"ª";
     return "";
   }
-
   function render(v){
     var g=recommend(v);
     $("speed").textContent=Math.round(v);
@@ -125,15 +146,27 @@ input[type=range]{width:100%}
     var h=hintFor(v), el=$("hint");
     el.textContent=h;
     el.className="hint"+(h.indexOf("Sube")===0?" up":h.indexOf("Baja")===0?" down":"");
+    if(h && h!==lastHint && Date.now()-lastSay>5000){
+      var n=parseInt(h.replace(/\D/g,""),10);
+      say((h.indexOf("Sube")===0?"Sube a ":"Baja a ")+NAMES[n-1]);
+      lastSay=Date.now();
+    }
+    lastHint=h;
   }
 
   function onPos(p){
     if(simOn) return;
     var ms=p.coords.speed;
     if(ms==null||isNaN(ms)){ $("status").textContent="Esperando señal de velocidad del GPS…"; return; }
-    readings.push(ms*3.6);
-    if(readings.length>3) readings.shift();
+    var kmh=ms*3.6;
+    readings.push(kmh); if(readings.length>3) readings.shift();
     var avg=readings.reduce(function(a,b){return a+b},0)/readings.length;
+    if(lastT!==null){
+      var dt=(p.timestamp-lastT)/1000;
+      if(dt>0&&dt<10&&avg>=3){var d=avg/3.6*dt/1000;trip+=d;odo+=d;showOdo()}
+    }
+    lastT=p.timestamp;
+    if(Date.now()-lastSave>5000){saveOdo();lastSave=Date.now()}
     $("status").textContent="GPS activo · precisión ±"+Math.round(p.coords.accuracy)+" m";
     render(avg);
   }
@@ -142,24 +175,24 @@ input[type=range]{width:100%}
     $("status").textContent=m[e.code]||"Error de GPS.";
   }
 
-  async function keepAwake(){
-    try{ if("wakeLock" in navigator) wake=await navigator.wakeLock.request("screen"); }catch(e){}
-  }
+  async function keepAwake(){try{if("wakeLock" in navigator) wake=await navigator.wakeLock.request("screen")}catch(e){}}
   document.addEventListener("visibilitychange",function(){
-    if(document.visibilityState==="visible"&&watchId!==null) keepAwake();
+    if(document.visibilityState==="hidden") saveOdo();
+    else if(watchId!==null) keepAwake();
   });
 
   $("start").addEventListener("click",function(){
     if(!navigator.geolocation){ $("status").textContent="Este navegador no tiene GPS disponible."; return; }
     if(watchId!==null){
-      navigator.geolocation.clearWatch(watchId);watchId=null;
-      try{ if(wake) wake.release(); }catch(e){}
+      navigator.geolocation.clearWatch(watchId);watchId=null;lastT=null;saveOdo();
+      try{if(wake) wake.release()}catch(e){}
       $("start").textContent="Iniciar";$("status").textContent="Detenido.";return;
     }
     $("status").textContent="Buscando señal GPS…";
     watchId=navigator.geolocation.watchPosition(onPos,onErr,{enableHighAccuracy:true,maximumAge:0,timeout:15000});
-    keepAwake();
+    keepAwake(); lastT=null;
     $("start").textContent="Detener";
+    say("Listo"); // desbloquea la voz con el toque del usuario
   });
 
   $("sim").addEventListener("input",function(e){
@@ -167,8 +200,9 @@ input[type=range]{width:100%}
     $("status").textContent="Modo prueba activo";
   });
 
-  load();
-  render(0);
+  if("serviceWorker" in navigator){window.addEventListener("load",function(){try{navigator.serviceWorker.register("sw.js").catch(function(){})}catch(e){}})}
+
+  load(); render(0);
 })();
 </script>
 </body>
