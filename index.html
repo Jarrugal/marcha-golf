@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#0b0d10">
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon-192.png">
-<title>Marcha Golf</title>
+<title>Marcha</title>
 <style>
 :root{--bg:#0b0d10;--fg:#f2f4f7;--mut:#8a94a3;--card:#161a20;--acc:#3ddc84;--warn:#ffb020;--bad:#ff4d4d;--bd:#262c35;
 box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
@@ -47,8 +47,6 @@ input[type=checkbox]{width:24px;height:24px}
 </head>
 <body>
 <main>
-<h1>VW Golf 1989 · 1.8 · 4 velocidades · 175/70 R13</h1>
-
 <div class="card">
   <div class="speed" id="speed">--</div>
   <div class="unit">km/h</div>
@@ -92,11 +90,11 @@ input[type=checkbox]{width:24px;height:24px}
   <p class="small" style="margin-top:16px"><b>Odómetro</b></p>
   <div class="row"><input type="number" id="odoSet" inputmode="decimal" step="0.1"><button class="sec" id="odoSave" style="width:auto;margin:0">Guardar total</button></div>
 
-  <p class="small" style="margin-top:16px"><b>Rangos de marcha</b> (km/h máximos en cada marcha)</p>
-  <div class="row"><label for="l1">1ª hasta</label><input type="number" id="l1" inputmode="numeric"></div>
-  <div class="row"><label for="l2">2ª hasta</label><input type="number" id="l2" inputmode="numeric"></div>
-  <div class="row"><label for="l3">3ª hasta</label><input type="number" id="l3" inputmode="numeric"></div>
-  <button class="sec" id="reset">Restablecer rangos del Golf</button>
+  <p class="small" style="margin-top:16px"><b>Mi vehículo</b></p>
+  <div class="row"><label for="gears">Número de marchas (2 a 8)</label><input type="number" id="gears" inputmode="numeric" min="2" max="8"></div>
+  <p class="small">Al cambiar el número de marchas se generan rangos sugeridos. Abajo puedes ajustar los km/h máximos de cada marcha; al pasarlos, la app sugiere subir.</p>
+  <div id="limBox"></div>
+  <button class="sec" id="reset">Restablecer rangos sugeridos</button>
 
   <p class="small" style="margin-top:16px"><b>Aprender mis rangos</b></p>
   <p class="small">Con un copiloto: activa el modo, y cada vez que cambies de marcha él toca el botón grande. Luego aplica el promedio.</p>
@@ -116,23 +114,25 @@ input[type=checkbox]{width:24px;height:24px}
 
 <script>
 (function(){
-  var DEFAULTS=[20,40,65], HYST=3, NAMES=["primera","segunda","tercera","cuarta"], ALPHA=0.4;
-  var limits=DEFAULTS.slice(), gear=1, smooth=null, cur=0, watchId=null, wake=null, simOn=false;
+  var HYST=3, ALPHA=0.4, NAMES=["primera","segunda","tercera","cuarta","quinta","sexta","séptima","octava"], N=4, limInputs=[];
+  var limits=[20,40,65], gear=1, smooth=null, cur=0, watchId=null, wake=null, simOn=false;
   var odo=0, trip=0, lastT=null, lastSave=0, lastHint="", lastSay=0, lastOver=0;
-  var mapLimit=null, mapAt=0, mapPos=null, mapBusy=false, mapTry=0;
+  var mapState="Buscando límite…", mapLimit=null, mapAt=0, mapPos=null, mapBusy=false, mapTry=0;
   var samples=[[],[],[]], ptr=1;
   var $=function(id){return document.getElementById(id)};
-  var inputs=[$("l1"),$("l2"),$("l3")];
+  var limBox=$("limBox");
 
   function get(k){try{return localStorage.getItem(k)}catch(e){return null}}
   function set(k,v){try{localStorage.setItem(k,v)}catch(e){}}
 
   /* ---------- carga / guardado ---------- */
   function load(){
+    N=parseInt(get("golf-n"),10)||4; if(N<2||N>8) N=4;
+    limits=defLimits(N); samples=emptySamples();
     try{var s=JSON.parse(get("golf-limits")||"null");
-      if(Array.isArray(s)&&s.length===3&&s.every(function(n){return n>0})) limits=s;}catch(e){}
-    try{var m=JSON.parse(get("golf-samples")||"null"); if(Array.isArray(m)&&m.length===3) samples=m;}catch(e){}
-    inputs.forEach(function(el,i){el.value=limits[i]});
+      if(Array.isArray(s)&&s.length===N-1&&s.every(function(n){return n>0})) limits=s;}catch(e){}
+    try{var m=JSON.parse(get("golf-samples")||"null"); if(Array.isArray(m)&&m.length===N-1) samples=m;}catch(e){}
+    $("gears").value=N; buildLimits();
     odo=parseFloat(get("golf-odo"))||0; trip=parseFloat(get("golf-trip"))||0;
     $("voice").checked=get("golf-voice")!=="0";
     $("manual").value=get("golf-manual")||"0";
@@ -148,24 +148,40 @@ input[type=checkbox]{width:24px;height:24px}
   }
 
   /* ---------- ajustes ---------- */
-  inputs.forEach(function(el,i){
-    el.addEventListener("change",function(){
-      var v=parseFloat(el.value); if(v>0) limits[i]=v;
-      limits.sort(function(a,b){return a-b});
-      inputs.forEach(function(e,j){e.value=limits[j]});
-      set("golf-limits",JSON.stringify(limits));
+  function defLimits(n){
+    if(n===4) return [20,40,65];
+    var a=[]; for(var i=1;i<n;i++) a.push(Math.round(115*Math.pow(i/n,1.3)/5)*5); return a;
+  }
+  function emptySamples(){var a=[];for(var i=1;i<N;i++)a.push([]);return a}
+  function saveLimits(){set("golf-limits",JSON.stringify(limits))}
+  function buildLimits(){
+    limBox.innerHTML=""; limInputs=[];
+    limits.forEach(function(v,i){
+      var row=document.createElement("div");row.className="row";
+      var lb=document.createElement("label");lb.textContent=(i+1)+"ª hasta";
+      var inp=document.createElement("input");inp.type="number";inp.inputMode="numeric";inp.value=v;
+      inp.addEventListener("change",function(){
+        var x=parseFloat(inp.value); if(x>0) limits[i]=x;
+        limits.sort(function(a,b){return a-b}); saveLimits();
+        limInputs.forEach(function(e,j){e.value=limits[j]});
+      });
+      limInputs.push(inp);row.appendChild(lb);row.appendChild(inp);limBox.appendChild(row);
     });
+  }
+  $("gears").addEventListener("change",function(){
+    var n=parseInt($("gears").value,10);
+    if(!(n>=2&&n<=8)){$("gears").value=N;return}
+    N=n; set("golf-n",N); limits=defLimits(N); samples=emptySamples(); ptr=1; gear=1;
+    saveLimits(); set("golf-samples",JSON.stringify(samples)); buildLimits(); render(cur);
   });
-  $("reset").addEventListener("click",function(){
-    limits=DEFAULTS.slice();inputs.forEach(function(e,i){e.value=limits[i]});set("golf-limits",JSON.stringify(limits));
-  });
+  $("reset").addEventListener("click",function(){limits=defLimits(N);saveLimits();buildLimits();render(cur)});
   $("resetTrip").addEventListener("click",function(){trip=0;saveOdo();showOdo()});
   $("odoSave").addEventListener("click",function(){
     var v=parseFloat($("odoSet").value); if(v>=0){odo=v;saveOdo();showOdo();$("odoSet").value=""}
   });
   $("voice").addEventListener("change",function(){set("golf-voice",$("voice").checked?"1":"0")});
   $("manual").addEventListener("change",function(){var v=parseFloat($("manual").value)||0;set("golf-manual",v);render(cur)});
-  $("auto").addEventListener("change",function(){set("golf-auto",$("auto").checked?"1":"0");render(cur)});
+  $("auto").addEventListener("change",function(){set("golf-auto",$("auto").checked?"1":"0");mapTry=0;mapLimit=null;mapState="Buscando límite…";render(cur)});
   $("theme").addEventListener("change",function(){set("golf-theme",$("theme").value);applyTheme($("theme").value)});
 
   /* ---------- voz ---------- */
@@ -177,13 +193,13 @@ input[type=checkbox]{width:24px;height:24px}
   /* ---------- marcha ---------- */
   function recommend(v){
     if(v<3){gear=1;return "N"}
-    while(gear<4 && v>limits[gear-1]+HYST) gear++;
+    while(gear<N && v>limits[gear-1]+HYST) gear++;
     while(gear>1 && v<limits[gear-2]-HYST) gear--;
     return String(gear);
   }
   function hintFor(v){
     if(v<3) return "";
-    if(gear<4 && v>limits[gear-1]) return "Sube a "+(gear+1)+"ª";
+    if(gear<N && v>limits[gear-1]) return "Sube a "+(gear+1)+"ª";
     if(gear>1 && v<limits[gear-2]) return "Baja a "+(gear-1)+"ª";
     return "";
   }
@@ -225,9 +241,9 @@ input[type=checkbox]{width:24px;height:24px}
           var v=parseMax(w.tags&&w.tags.maxspeed), g=w.geometry||[]; if(!v||g.length<2) return;
           for(var i=0;i<g.length-1;i++){var d=segDist(lat,lon,g[i],g[i+1]); if(d<bd){bd=d;best=v}}
         });
-        mapLimit=best; mapAt=Date.now();
+        mapLimit=best; mapAt=Date.now(); mapState=best?"":"Sin límite registrado aquí";
       })
-      .catch(function(){})
+      .catch(function(){mapState="No se pudo consultar el mapa"})
       .then(function(){clearTimeout(tm);mapBusy=false;render(cur)});
   }
 
@@ -238,7 +254,7 @@ input[type=checkbox]{width:24px;height:24px}
     var L=activeLimit(), over=L&&v>L.v+2;
     $("speed").textContent=Math.round(v);
     $("speed").className="speed"+(over?" over":"");
-    $("lim").textContent=L?("Límite "+L.v+" ("+L.src+")"):($("auto").checked?"Sin límite registrado":"");
+    $("lim").textContent=L?("Límite "+L.v+" ("+L.src+")"):($("auto").checked?mapState:"");
     $("lim").className="lim"+(over?" over":"");
     $("gear").textContent=g;
     var h=hintFor(v), el=$("hint");
@@ -261,25 +277,25 @@ input[type=checkbox]{width:24px;height:24px}
   function showLearn(){
     var on=$("learn").checked; $("learnCard").hidden=!on; if(!on) return;
     var b=$("learnTap");
-    b.textContent=ptr<4?("Cambié a "+(ptr+1)+"ª"):"Ya en 4ª";
-    b.disabled=ptr>=4; b.style.opacity=ptr>=4?".5":"1";
+    b.textContent=ptr<N?("Cambié a "+(ptr+1)+"ª"):("Ya en "+N+"ª");
+    b.disabled=ptr>=N; b.style.opacity=ptr>=N?".5":"1";
     $("learnInfo").textContent=samples.map(function(s,i){
       return (i+1)+"ª→"+(i+2)+"ª: "+(s.length?Math.round(avg(s))+" km/h ("+s.length+")":"sin datos");
     }).join(" · ");
   }
   $("learn").addEventListener("change",showLearn);
   $("learnTap").addEventListener("click",function(){
-    if(ptr<4 && cur>=3){samples[ptr-1].push(Math.round(cur));ptr++;set("golf-samples",JSON.stringify(samples))}
+    if(ptr<N && cur>=3){samples[ptr-1].push(Math.round(cur));ptr++;set("golf-samples",JSON.stringify(samples))}
     showLearn();
   });
   $("learnApply").addEventListener("click",function(){
     var n=limits.slice();
     samples.forEach(function(s,i){if(s.length) n[i]=Math.round(avg(s))});
-    n.sort(function(a,b){return a-b}); limits=n;
-    inputs.forEach(function(e,i){e.value=limits[i]}); set("golf-limits",JSON.stringify(limits));
+    n.sort(function(a,b){return a-b}); limits=n; saveLimits();
+    limInputs.forEach(function(e,i){e.value=limits[i]});
     $("status").textContent="Rangos actualizados: "+limits.join(" / ")+" km/h";
   });
-  $("learnClear").addEventListener("click",function(){samples=[[],[],[]];ptr=1;set("golf-samples",JSON.stringify(samples));showLearn()});
+  $("learnClear").addEventListener("click",function(){samples=emptySamples();ptr=1;set("golf-samples",JSON.stringify(samples));showLearn()});
 
   /* ---------- GPS ---------- */
   function onPos(p){
